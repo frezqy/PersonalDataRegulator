@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  # 1. Сервис Базы Данных (PostgreSQL)
+  db:
+    image: postgres:14-alpine
+    container_name: pd_reg_db
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - ./database/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - pd_network
+
+  # 2. Веб-интерфейс для Базы Данных (pgAdmin)
+  # Это чтобы ты мог в браузере проверить работу, как ты хотел
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: pd_reg_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    ports:
+      - "${PGADMIN_PORT}:80"
+    depends_on:
+      - db
+    networks:
+      - pd_network
+
+volumes:
+  pg_data:
+
+networks:
+  pd_network:
+    driver: bridge

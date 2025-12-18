@@ -1,0 +1,1 @@
+DELETE FROM regulatory_acts WHERE id = :id;
