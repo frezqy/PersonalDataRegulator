@@ -13,8 +13,10 @@ class AuthDialog : public QDialog
     Q_OBJECT
 public:
     explicit AuthDialog(QWidget *parent = nullptr);
-    QString getRole() const { return m_role; }
+    QString getUserRole() const { return m_role; }
     QPushButton* m_registerButton;
+    QString getUserLogin() const { return m_login; }
+
 
 private slots:
     void onLoginClicked();
@@ -27,6 +29,8 @@ private:
     QPushButton* m_loginButton;
     QLabel* m_statusLabel;
     QString m_role;
+    QString m_login; 
+
 };
 
 #endif // AUTHDIALOG_H

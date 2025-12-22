@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QString>
 
 class DocManager : public QObject
 {
@@ -11,22 +12,21 @@ class DocManager : public QObject
 public:
     static DocManager& instance();
 
-    // Получить список (уже было)
     QJsonArray getAllDocuments();
-    
-    // --- НОВЫЙ МЕТОД: Добавить документ ---
-    // Возвращает true, если успешно
-    bool addDocument(const QJsonObject& docData);
-    bool deleteDocument(int id);
-    bool updateDocument(const QJsonObject& docData);
-
+    QJsonArray getAuditLog();
     QJsonArray searchDocuments(const QString& text);
 
+    // ВНИМАНИЕ: Здесь теперь передаем объекты запросов или добавляем user
+    bool addDocument(const QJsonObject& request);
+    bool updateDocument(const QJsonObject& request);
+    bool deleteDocument(int id, const QString& user); // Добавили QString& user
+
+    void logAction(const QString& user, const QString& action, const QString& details);
+
 private:
-    DocManager(QObject* parent = nullptr);
-    ~DocManager() = default;
+    explicit DocManager(QObject* parent = nullptr);
     DocManager(const DocManager&) = delete;
     DocManager& operator=(const DocManager&) = delete;
 };
 
-#endif // DOCMANAGER_H
+#endif

@@ -12,22 +12,23 @@ class EditDocDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit EditDocDialog(const QJsonObject& docData, QWidget *parent = nullptr);
+    explicit EditDocDialog(const QJsonObject& doc, QWidget *parent = nullptr);
+    
+    
+    QJsonObject getDocData() const;
 
 private slots:
     void onSaveClicked();
-    void onServerResponse(const QJsonObject& json);
 
 private:
-    int m_docId; // ID документа, который правим
-    QLineEdit* m_numberEdit;
-    QLineEdit* m_titleEdit;
-    QComboBox* m_categoryCombo;
-    QDateEdit* m_dateEdit;
-    QComboBox* m_statusCombo;
-    
-    QPushButton* m_saveBtn;
-    QPushButton* m_cancelBtn;
+    int m_docId;
+    QLineEdit *m_numberEdit;
+    QLineEdit *m_titleEdit;
+    QComboBox *m_categoryCombo;
+    QDateEdit *m_dateEdit;
+    QComboBox *m_statusCombo;
+    QPushButton *m_saveBtn;
+    QPushButton *m_cancelBtn;
 };
 
-#endif // EDITDOCDIALOG_H
+#endif

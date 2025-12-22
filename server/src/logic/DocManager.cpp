@@ -6,6 +6,7 @@
 #include <QSqlError>
 #include <QSqlRecord>
 #include <QDate>
+#include <QDateTime>
 
 DocManager& DocManager::instance()
 {
@@ -13,10 +14,9 @@ DocManager& DocManager::instance()
     return instance;
 }
 
-DocManager::DocManager(QObject* parent) : QObject(parent)
-{
-}
+DocManager::DocManager(QObject* parent) : QObject(parent) {}
 
+// --- ПОЛУЧЕНИЕ ВСЕХ ДОКУМЕНТОВ ---
 QJsonArray DocManager::getAllDocuments()
 {
     QJsonArray docList;
@@ -27,15 +27,12 @@ QJsonArray DocManager::getAllDocuments()
         return docList;
     }
 
-    // Берем SQL из файла
-    QString sql = QueryLoader::instance().getQuery("select_all_docs");
+    QString sql = QueryLoader::instance().getQuery("get_all_docs");
     if (sql.isEmpty()) return docList;
 
     QSqlQuery query(db);
-    query.prepare(sql);
-
-    if (!query.exec()) {
-        Logger::error("SQL Error (select): " + query.lastError().text());
+    if (!query.exec(sql)) {
+        Logger::error("SQL Error (get_all_docs): " + query.lastError().text());
         return docList;
     }
 
@@ -52,50 +49,49 @@ QJsonArray DocManager::getAllDocuments()
     return docList;
 }
 
-// --- РЕАЛИЗАЦИЯ ДОБАВЛЕНИЯ ---
-bool DocManager::addDocument(const QJsonObject& docData)
+// --- ДОБАВЛЕНИЕ ДОКУМЕНТА (ИСПРАВЛЕНО) ---
+bool DocManager::addDocument(const QJsonObject& request)
 {
     QSqlDatabase db = DbManager::instance().getDb();
     if (!db.isOpen()) return false;
 
-    // 1. Берем SQL запрос INSERT из файла
+    // Извлекаем данные из вложенного объекта "doc"
+    QJsonObject data = request["doc"].toObject();
+    QString user = request["user"].toString();
+
     QString sql = QueryLoader::instance().getQuery("insert_doc");
-    if (sql.isEmpty()) {
-        Logger::error("Critical: SQL файл 'insert_doc' пуст или не найден!");
-        return false;
-    }
+    if (sql.isEmpty()) return false;
 
     QSqlQuery query(db);
     query.prepare(sql);
 
-    // 2. Привязываем данные (Binding) - защита от хакеров
-    query.bindValue(":num", docData["number"].toString());
-    query.bindValue(":title", docData["title"].toString());
-    query.bindValue(":cat", docData["category"].toString());
-    
-    // Преобразуем дату (клиент шлет строку "dd.MM.yyyy", а база хочет "yyyy-MM-dd")
-    // Или если база принимает строку, можно оставить как есть. 
-    // Предположим, база умная, шлем строку.
-    query.bindValue(":date", docData["date"].toString());
-    
-    query.bindValue(":status", docData["status"].toString());
+    // Привязываем данные (Binding) - ключи должны совпадать с вашим SQL файлом
+    query.bindValue(":num",    data["number"].toString());
+    query.bindValue(":title",  data["title"].toString());
+    query.bindValue(":cat",    data["category"].toString());
+    query.bindValue(":date",   data["date"].toString());
+    query.bindValue(":status", data["status"].toString());
 
-    // 3. Выполняем
     if (!query.exec()) {
-        Logger::error("Не удалось добавить документ: " + query.lastError().text());
+        Logger::error("Ошибка добавления (SQL): " + query.lastError().text());
         return false;
     }
 
-    Logger::info("Документ успешно добавлен: " + docData["number"].toString());
+    // Автоматическая запись в аудит
+    logAction(user, "ДОБАВЛЕНИЕ", "Добавлен акт №" + data["number"].toString());
+    
+    Logger::info("Документ успешно добавлен: " + data["number"].toString());
     return true;
 }
 
-// --- ОБНОВЛЕНИЕ ДОКУМЕНТА ---
-
-bool DocManager::updateDocument(const QJsonObject& docData)
+// --- ОБНОВЛЕНИЕ ДОКУМЕНТА (ИСПРАВЛЕНО) ---
+bool DocManager::updateDocument(const QJsonObject& request)
 {
     QSqlDatabase db = DbManager::instance().getDb();
     if (!db.isOpen()) return false;
+
+    QJsonObject data = request["doc"].toObject();
+    QString user = request["user"].toString();
 
     QString sql = QueryLoader::instance().getQuery("update_doc");
     if (sql.isEmpty()) return false;
@@ -103,42 +99,39 @@ bool DocManager::updateDocument(const QJsonObject& docData)
     QSqlQuery query(db);
     query.prepare(sql);
 
-    // Привязываем данные
-    query.bindValue(":id", docData["id"].toInt()); // ID обязателен для WHERE
-    query.bindValue(":num", docData["number"].toString());
-    query.bindValue(":title", docData["title"].toString());
-    query.bindValue(":cat", docData["category"].toString());
-    query.bindValue(":date", docData["date"].toString());
-    query.bindValue(":status", docData["status"].toString());
+    query.bindValue(":id",     data["id"].toInt());
+    query.bindValue(":num",    data["number"].toString());
+    query.bindValue(":title",  data["title"].toString());
+    query.bindValue(":cat",    data["category"].toString());
+    query.bindValue(":date",   data["date"].toString());
+    query.bindValue(":status", data["status"].toString());
 
     if (!query.exec()) {
-        Logger::error("Не удалось обновить документ: " + query.lastError().text());
+        Logger::error("Ошибка обновления (SQL): " + query.lastError().text());
         return false;
     }
 
-    Logger::info("Документ ID=" + QString::number(docData["id"].toInt()) + " обновлен.");
+    logAction(user, "ИЗМЕНЕНИЕ", "Обновлены данные акта ID=" + QString::number(data["id"].toInt()));
     return true;
 }
 
 // --- УДАЛЕНИЕ ДОКУМЕНТА ---
-bool DocManager::deleteDocument(int id)
+bool DocManager::deleteDocument(int id, const QString& user)
 {
     QSqlDatabase db = DbManager::instance().getDb();
     if (!db.isOpen()) return false;
 
     QString sql = QueryLoader::instance().getQuery("delete_doc");
-    if (sql.isEmpty()) return false;
-
     QSqlQuery query(db);
     query.prepare(sql);
     query.bindValue(":id", id);
 
-    if (!query.exec()) {
-        Logger::error("Не удалось удалить документ ID=" + QString::number(id) + ": " + query.lastError().text());
+if (!query.exec()) {
+        Logger::error("Ошибка удаления ID=" + QString::number(id) + ": " + query.lastError().text());
         return false;
     }
 
-    Logger::info("Документ ID=" + QString::number(id) + " удален.");
+    logAction(user, "УДАЛЕНИЕ", "Удален акт ID=" + QString::number(id));
     return true;
 }
 
@@ -147,31 +140,61 @@ QJsonArray DocManager::searchDocuments(const QString& text)
 {
     QJsonArray docList;
     QSqlDatabase db = DbManager::instance().getDb();
-    if (!db.isOpen()) return docList;
-
+    
     QString sql = QueryLoader::instance().getQuery("search_docs");
-    if (sql.isEmpty()) return docList;
-
     QSqlQuery query(db);
     query.prepare(sql);
-    query.bindValue(":query", text); // Передаем текст поиска
+    query.bindValue(":query", "%" + text + "%"); // Добавляем маски для поиска
 
-    if (!query.exec()) {
-        Logger::error("Search Error: " + query.lastError().text());
-        return docList;
+    if (query.exec()) {
+        while (query.next()) {
+            QJsonObject doc;
+            doc["id"] = query.value("id").toInt();
+            doc["number"] = query.value("doc_number").toString();
+            doc["title"] = query.value("title").toString();
+            doc["category"] = query.value("category").toString();
+            doc["date"] = query.value("publication_date").toString();
+            doc["status"] = query.value("status").toString();
+            docList.append(doc);
+        }
     }
-
-    while (query.next()) {
-        QJsonObject doc;
-        doc["id"] = query.value("id").toInt();
-        doc["number"] = query.value("doc_number").toString();
-        doc["title"] = query.value("title").toString();
-        doc["category"] = query.value("category").toString();
-        doc["date"] = query.value("publication_date").toString();
-        doc["status"] = query.value("status").toString();
-        docList.append(doc);
-    }
-    
-    Logger::info("Поиск по запросу '" + text + "' нашел " + QString::number(docList.size()) + " записей.");
     return docList;
+}
+
+// --- ЖУРНАЛ АУДИТА ---
+QJsonArray DocManager::getAuditLog()
+{
+    QJsonArray logList;
+    QSqlDatabase db = DbManager::instance().getDb();
+    QString sql = QueryLoader::instance().getQuery("get_audit_log");
+    
+    QSqlQuery query(db);
+    if (query.exec(sql)) {
+        while (query.next()) {
+            QJsonObject entry;
+            entry["timestamp"] = query.value("created_at").toDateTime().toString("dd.MM.yyyy HH:mm:ss");
+            entry["user"] = query.value("user_login").toString();
+            entry["action"] = query.value("action").toString();
+            entry["details"] = query.value("details").toString();
+            logList.append(entry);
+        }
+    }
+    return logList;
+}
+
+// --- ЗАПИСЬ В АУДИТ ---
+void DocManager::logAction(const QString& user, const QString& action, const QString& details)
+{
+    QSqlDatabase db = DbManager::instance().getDb();
+    QString sql = QueryLoader::instance().getQuery("add_audit");
+    
+    QSqlQuery query(db);
+    query.prepare(sql);
+    query.bindValue(":user", user.isEmpty() ? "system" : user);
+    query.bindValue(":action", action);
+    query.bindValue(":details", details);
+    
+    if (!query.exec()) {
+        Logger::error("Audit Log Error: " + query.lastError().text());
+    }
 }

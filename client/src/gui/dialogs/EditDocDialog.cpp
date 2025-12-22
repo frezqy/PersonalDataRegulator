@@ -4,14 +4,13 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
-#include <QDate>
 
 EditDocDialog::EditDocDialog(const QJsonObject& doc, QWidget *parent) : QDialog(parent)
 {
     setWindowTitle("Редактирование документа");
     setFixedSize(400, 350);
 
-    m_docId = doc["id"].toInt(); // Запоминаем ID
+    m_docId = doc["id"].toInt();
 
     QVBoxLayout* layout = new QVBoxLayout(this);
 
@@ -26,13 +25,12 @@ EditDocDialog::EditDocDialog(const QJsonObject& doc, QWidget *parent) : QDialog(
     layout->addWidget(new QLabel("Категория:"));
     m_categoryCombo = new QComboBox(this);
     m_categoryCombo->addItems({"Федеральный закон", "Постановление Правительства", "Приказ ФСТЭК", "Приказ ФСБ", "Указ Президента"});
-    m_categoryCombo->setCurrentText(doc["category"].toString()); // Выбираем текущую
+    m_categoryCombo->setCurrentText(doc["category"].toString());
     layout->addWidget(m_categoryCombo);
 
     layout->addWidget(new QLabel("Дата принятия:"));
-    // Парсим дату из строки (yyyy-MM-dd)
     QDate date = QDate::fromString(doc["date"].toString(), "yyyy-MM-dd");
-    if (!date.isValid()) date = QDate::currentDate(); // Защита
+    if (!date.isValid()) date = QDate::currentDate();
     m_dateEdit = new QDateEdit(date, this);
     m_dateEdit->setCalendarPopup(true);
     m_dateEdit->setDisplayFormat("dd.MM.yyyy");
@@ -55,40 +53,18 @@ EditDocDialog::EditDocDialog(const QJsonObject& doc, QWidget *parent) : QDialog(
 
     connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
     connect(m_saveBtn, &QPushButton::clicked, this, &EditDocDialog::onSaveClicked);
-    
-    // Подключаемся к сети
-    connect(&NetworkClient::instance(), &NetworkClient::responseReceived, 
-            this, &EditDocDialog::onServerResponse);
 }
 
-void EditDocDialog::onSaveClicked()
-{
-    m_saveBtn->setEnabled(false);
-
+QJsonObject EditDocDialog::getDocData() const {
     QJsonObject doc;
-    doc["id"] = m_docId; // ВАЖНО: Передаем ID, чтобы сервер знал, кого обновлять
     doc["number"] = m_numberEdit->text();
     doc["title"] = m_titleEdit->text();
     doc["category"] = m_categoryCombo->currentText();
     doc["date"] = m_dateEdit->date().toString("yyyy-MM-dd");
     doc["status"] = m_statusCombo->currentText();
-
-    QJsonObject req;
-    req["type"] = "UPDATE_DOCUMENT";
-    req["doc"] = doc;
-
-    NetworkClient::instance().sendRequest(req);
+    return doc;
 }
 
-void EditDocDialog::onServerResponse(const QJsonObject& json)
-{
-    if (json["type"].toString() == "UPDATE_DOCUMENT") {
-        m_saveBtn->setEnabled(true);
-        if (json["status"].toString() == "OK") {
-            QMessageBox::information(this, "Успех", "Документ обновлен!");
-            accept();
-        } else {
-            QMessageBox::critical(this, "Ошибка", json["message"].toString());
-        }
-    }
+void EditDocDialog::onSaveClicked() {
+    accept(); // Просто закрываем окно с успехом, MainWindow сам отправит запрос
 }

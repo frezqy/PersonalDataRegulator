@@ -8,25 +8,16 @@
 #include <QPushButton>
 #include <QJsonObject>
 
-class AddDocDialog : public QDialog
-{
+class AddDocDialog : public QDialog {
     Q_OBJECT
 public:
     explicit AddDocDialog(QWidget *parent = nullptr);
-
-private slots:
-    void onSaveClicked();
-    void onServerResponse(const QJsonObject& json);
+    QJsonObject getDocData() const; // Только объявление!
 
 private:
-    QLineEdit* m_numberEdit;
-    QLineEdit* m_titleEdit;
-    QComboBox* m_categoryCombo;
-    QDateEdit* m_dateEdit;
-    QComboBox* m_statusCombo;
-    
-    QPushButton* m_saveBtn;
-    QPushButton* m_cancelBtn;
+    QLineEdit *m_numberEdit, *m_titleEdit;
+    QComboBox *m_categoryCombo, *m_statusCombo;
+    QDateEdit *m_dateEdit;
+    QPushButton *m_saveBtn, *m_cancelBtn;
 };
-
-#endif // ADDDOCDIALOG_H
+#endif

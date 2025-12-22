@@ -2,21 +2,14 @@
 #define PASSWORDHASHER_H
 
 #include <QString>
-#include <QCryptographicHash>
 
-/**
- * @brief Класс PasswordHasher
- * Отвечает за безопасное хеширование паролей (SHA-256).
- * Используется статический метод, чтобы не создавать экземпляры класса.
- */
-class PasswordHasher
-{
+class PasswordHasher {
 public:
-    // Генерирует хеш для строки пароля
-    static QString hashPassword(const QString& password);
+    // Хеширование пароля с использованием соли
+    static QString hashPassword(const QString& password, const QString& salt = "ABs-427-Secret-Salt-2025");
 
-    // Проверяет, совпадает ли введенный пароль с сохраненным хешем
-    static bool verify(const QString& password, const QString& hash);
+    // Проверка соответствия пароля и хеша
+    static bool verify(const QString& password, const QString& storedHash, const QString& salt = "ABs-427-Secret-Salt-2025");
 };
 
 #endif // PASSWORDHASHER_H

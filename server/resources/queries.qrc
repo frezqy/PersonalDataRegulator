@@ -1,0 +1,16 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="auth_user">sql/auth_user.sql</file>
+        <file alias="insert_user">sql/insert_user.sql</file>
+        
+        <file alias="get_all_docs">sql/select_all_docs.sql</file>
+        <file alias="insert_doc">sql/insert_doc.sql</file>
+        <file alias="delete_doc">sql/delete_doc.sql</file>
+        <file alias="update_doc">sql/update_doc.sql</file>
+        <file alias="search_docs">sql/search_docs.sql</file>
+        
+        <file alias="get_audit_log">sql/get_audit_log.sql</file>
+        <file alias="add_audit">sql/add_audit.sql</file>
+        <file alias="get_stats">sql/get_stats.sql</file>
+    </qresource>
+</RCC>

@@ -1,5 +1,5 @@
 #include <QCoreApplication>
-#include <QDir> // <-- Добавили для работы с путями
+#include <QDir>
 #include "network/TcpServer.h"
 #include "database/DbManager.h"
 #include "database/QueryLoader.h"
@@ -9,40 +9,38 @@ int main(int argc, char *argv[])
 {
     QCoreApplication a(argc, argv);
 
-    Logger::info("=== Запуск сервера 'Нормативная База ПДн' ===");
+    // Установка метаданных для QSettings и ресурсов
+    QCoreApplication::setApplicationName("PersonalDataRegulator");
+    QCoreApplication::setOrganizationName("NGTU_ZI");
 
-    // 1. Подключаемся к базе данных
+    Logger::info("===============================================");
+    Logger::info("   Запуск сервера: АИС 'Реестр НПА ПДн'        ");
+    Logger::info("===============================================");
+
+    // 1. Инициализация базы данных
     if (!DbManager::instance().connectToDb()) {
-        Logger::error("Не удалось подключиться к БД. Завершение работы.");
+        Logger::error("КРИТИЧЕСКАЯ ОШИБКА: Не удалось инициализировать БД.");
         return -1;
     }
 
-    // 2. Инициализируем загрузчик SQL запросов
-    // УМНЫЙ ПОИСК ПУТИ:
-    // Берем папку, где лежит наш бинарник (server/bin)
-    QDir dir(QCoreApplication::applicationDirPath());
+    // 2. Инициализация загрузчика SQL-запросов
+    // Мы вызываем метод init и передаем ":/", чтобы читать из ресурсов
     
-    // Поднимаемся на уровень выше (server)
-    dir.cdUp(); 
-    // Поднимаемся еще выше (корень проекта PersonalDataRegulator)
-    dir.cdUp();
+    QueryLoader::instance().init(":/"); 
     
-    // Заходим в папку database/sql
-    if (dir.cd("database") && dir.cd("sql")) {
-        QString sqlPath = dir.absolutePath();
-        Logger::info("Путь к SQL скриптам найден: " + sqlPath);
-        QueryLoader::instance().init(sqlPath);
-    } else {
-        // Если папка не найдена, выводим ошибку, но пробуем дефолтный путь
-        Logger::error("CRITICAL: Не удалось найти папку database/sql! Проверьте структуру проекта.");
-    }
+    // Проверка: если после инициализации запросов 0, значит ресурсы не собрались
+    // (Этот лог будет внутри QueryLoader, если ты обновил его по моему совету выше)
 
-    // 3. Запускаем TCP сервер на порту 3333
+    // 3. Запуск сетевого интерфейса (TCP Сервер)
     TcpServer server;
-    if (!server.start(3333)) {
-        Logger::error("Не удалось запустить сервер!");
+    const int serverPort = 3333; 
+    
+    if (!server.start(serverPort)) { 
+        Logger::error("КРИТИЧЕСКАЯ ОШИБКА: Не удалось запустить сервер на порту " + QString::number(serverPort));
         return -1;
     }
 
+    Logger::info("Сервер успешно запущен на порту " + QString::number(serverPort));
+    
     return a.exec();
 }

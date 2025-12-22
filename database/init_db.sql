@@ -24,7 +24,7 @@ CREATE TABLE regulatory_acts (
 );
 
 -- 3. Данные по умолчанию (Админ)
--- Сразу вставляем хеш пароля (admin123), чтобы не мучиться с консолью потом
+
 INSERT INTO users (login, password_hash, full_name, role_id) 
 VALUES ('admin', '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9', 'Администратор Системы', 2);
 

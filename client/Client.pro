@@ -10,8 +10,13 @@ TARGET = PdRegulatorClient
 # Куда класть готовый бинарник
 DESTDIR = $$PWD/bin
 
-# Подключаем общие файлы (чтобы клиент знал типы пакетов)
+# Добавляем все папки, где лежат наши заголовки (.h)
 INCLUDEPATH += $$PWD/src \
+               $$PWD/src/gui \
+               $$PWD/src/gui/dialogs \
+               $$PWD/src/network \
+               $$PWD/src/models \
+               $$PWD/src/utils \
                $$PWD/../common/include
 
 # Исходные файлы (.cpp)
@@ -39,3 +44,4 @@ HEADERS += \
 # Формы интерфейса (.ui) - мы их будем создавать кодом или через дизайнер, 
 # но для курсовой лучше прописать, даже если пустые пока
 # FORMS += src/gui/MainWindow.ui
+

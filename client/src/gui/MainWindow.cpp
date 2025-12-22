@@ -4,218 +4,250 @@
 #include "../network/NetworkClient.h"
 
 #include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QHeaderView>
-#include <QToolBar>
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QJsonArray>
 #include <QDebug>
 #include <QLineEdit>
-#include <QSortFilterProxyModel> // Важно для сортировки
+#include <QTabWidget>
+#include <QLabel>
+#include <QTextEdit>
+#include <QDateTime>
+#include <QSortFilterProxyModel>
+#include <QStyledItemDelegate>
+#include <QPainter>
 
-// Конструктор принимает роль пользователя (для скрытия кнопок)
-MainWindow::MainWindow(const QString& userRole, QWidget *parent)
-    : QMainWindow(parent)
-{
-    // 1. Настройка окна
-    resize(1100, 650);
+// --- ДЕЛЕГАТ ДЛЯ ПОДСВЕТКИ СТРОК В ТАБЛИЦЕ ---
+class StatusDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
 
-    // 2. Центральный виджет
-    QWidget* centralWidget = new QWidget(this);
-    setCentralWidget(centralWidget);
-    QVBoxLayout* layout = new QVBoxLayout(centralWidget);
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
 
-    // --- TOOLBAR ---
-    QToolBar* toolbar = addToolBar("Main Toolbar");
-    toolbar->setMovable(false);
+        // Получаем статус из 5-й колонки (Status) текущей строки
+        QString status = index.model()->data(index.model()->index(index.row(), 5)).toString();
 
-    m_btnRefresh = new QPushButton("Обновить", this);
-    toolbar->addWidget(m_btnRefresh);
+        // Цвета для разных статусов
+        if (status == "Утратил силу") {
+            opt.backgroundBrush = QBrush(QColor(255, 235, 235)); // Светло-красный
+        } else if (status == "В разработке") {
+            opt.backgroundBrush = QBrush(QColor(255, 250, 205)); // Светло-желтый
+        } else if (status == "Действует") {
+            // Оставляем стандартный или можно чуть подсветить зеленым
+        }
 
-    toolbar->addSeparator();
-
-    // Создаем кнопки, но пока не добавляем на панель (проверим роль)
-    m_btnAdd = new QPushButton("Добавить", this);
-    m_btnAdd->setStyleSheet("font-weight: bold; color: green;");
-    
-    m_btnEdit = new QPushButton("Редактировать", this);
-    
-    m_btnDelete = new QPushButton("Удалить", this);
-    m_btnDelete->setStyleSheet("font-weight: bold; color: darkred;");
-
-    // ЛОГИКА ПРАВ ДОСТУПА:
-    // Если роль "2" (Админ) — показываем кнопки и пишем заголовок Админа
-    if (userRole == "2") {
-        setWindowTitle("Реестр нормативных актов (Администратор)");
-        toolbar->addWidget(m_btnAdd);
-        toolbar->addWidget(m_btnEdit);
-        toolbar->addWidget(m_btnDelete);
-    } else {
-        // Если обычный юзер — скрываем кнопки
-        setWindowTitle("Реестр нормативных актов (Режим просмотра)");
-        m_btnAdd->setVisible(false);
-        m_btnEdit->setVisible(false);
-        m_btnDelete->setVisible(false);
-        // Не добавляем их на тулбар, чтобы не занимали место
+        QStyledItemDelegate::paint(painter, opt, index);
     }
+};
 
-    toolbar->addSeparator();
+MainWindow::MainWindow(const QString& userLogin, const QString& userRole, QWidget *parent)
+    : QMainWindow(parent), m_currentUser(userLogin)
+{
+    // Стиль интерфейса
+    this->setStyleSheet(
+        "QMainWindow { background-color: #f5f6fa; }"
+        "QTabWidget::pane { border: 1px solid #dcdde1; background: white; border-radius: 5px; }"
+        "QTableView { border: 1px solid #dcdde1; background-color: white; selection-background-color: #3498db; gridline-color: #dcdde1; font-size: 13px; }"
+        "QHeaderView::section { background-color: #f8f9fa; padding: 8px; border: 1px solid #dee2e6; font-weight: bold; }"
+        "QPushButton { min-width: 120px; min-height: 30px; border-radius: 4px; font-weight: bold; color: white; background-color: #2f3640; }"
+        "QPushButton#btnAdd { background-color: #27ae60; }"
+        "QPushButton#btnDelete { background-color: #c0392b; }"
+        "QLineEdit { border: 1px solid #dcdde1; border-radius: 4px; padding: 6px; }"
+    );
 
-    // Поиск
+    resize(1200, 750);
+    QTabWidget* tabs = new QTabWidget(this);
+    setCentralWidget(tabs);
+
+    // --- СТРАНИЦА РЕЕСТРА ---
+    QWidget* regPage = new QWidget();
+    QVBoxLayout* regLayout = new QVBoxLayout(regPage);
+    QHBoxLayout* toolLayout = new QHBoxLayout();
+
+    m_btnRefresh = new QPushButton("🔄 Обновить", this);
+    m_btnAdd = new QPushButton("➕ Добавить акт", this);
+    m_btnAdd->setObjectName("btnAdd");
+    m_btnEdit = new QPushButton("📝 Изменить", this);
+    m_btnDelete = new QPushButton("🗑 Удалить", this);
+    m_btnDelete->setObjectName("btnDelete");
+
     m_searchEdit = new QLineEdit(this);
-    m_searchEdit->setPlaceholderText("Поиск...");
-    m_searchEdit->setFixedWidth(250);
-    toolbar->addWidget(m_searchEdit);
-
+    m_searchEdit->setPlaceholderText("🔍 Быстрый поиск...");
     m_btnSearch = new QPushButton("Найти", this);
-    toolbar->addWidget(m_btnSearch);
 
-    // --- ТАБЛИЦА С СОРТИРОВКОЙ ---
+    toolLayout->addWidget(m_btnRefresh);
+    if (userRole == "2") {
+        setWindowTitle("АИС Реестр ПДн (Администратор: " + m_currentUser + ")");
+        toolLayout->addWidget(m_btnAdd); toolLayout->addWidget(m_btnEdit); toolLayout->addWidget(m_btnDelete);
+    } else {
+        setWindowTitle("АИС Реестр ПДн (Пользователь: " + m_currentUser + ")");
+        m_btnAdd->hide(); m_btnEdit->hide(); m_btnDelete->hide();
+    }
+    toolLayout->addStretch();
+    toolLayout->addWidget(m_searchEdit); toolLayout->addWidget(m_btnSearch);
+    regLayout->addLayout(toolLayout);
+
     m_tableView = new QTableView(this);
     m_model = new DocsTableModel(this);
-
-    // Включаем прокси-модель для сортировки
-    QSortFilterProxyModel* proxyModel = new QSortFilterProxyModel(this);
-    proxyModel->setSourceModel(m_model);
-    m_tableView->setModel(proxyModel);
-    m_tableView->setSortingEnabled(true); // Разрешаем кликать по заголовкам
-
-    // Настройки вида
-    m_tableView->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    QSortFilterProxyModel* proxy = new QSortFilterProxyModel(this);
+    proxy->setSourceModel(m_model);
+    m_tableView->setModel(proxy);
+    
+    // УСТАНОВКА ЦВЕТОВОГО ДЕЛЕГАТА
+    m_tableView->setItemDelegate(new StatusDelegate(m_tableView));
+    
+    m_tableView->setSortingEnabled(true);
     m_tableView->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_tableView->setAlternatingRowColors(true);
-    m_tableView->verticalHeader()->setVisible(false);
+    m_tableView->verticalHeader()->hide();
+    regLayout->addWidget(m_tableView);
+    tabs->addTab(regPage, "📑 Главный реестр");
 
-    layout->addWidget(m_tableView);
+    // --- СТРАНИЦА АУДИТА ---
+    if (userRole == "2") {
+        QWidget* adminPage = new QWidget();
+        QVBoxLayout* adminLayout = new QVBoxLayout(adminPage);
+        m_auditLog = new QTextEdit();
+        m_auditLog->setReadOnly(true);
+        m_auditLog->setStyleSheet("background: #1e2124; color: #ffffff; font-family: 'Consolas', monospace; font-size: 13px;");
+        adminLayout->addWidget(new QLabel("🛡 Журнал мониторинга безопасности"));
+        adminLayout->addWidget(m_auditLog);
+        tabs->addTab(adminPage, "🔒 Безопасность");
+    }
 
-    // --- СИГНАЛЫ ---
+    // Соединения
     connect(m_btnRefresh, &QPushButton::clicked, this, &MainWindow::refreshData);
     connect(m_btnAdd, &QPushButton::clicked, this, &MainWindow::onAddClicked);
     connect(m_btnEdit, &QPushButton::clicked, this, &MainWindow::onEditClicked);
     connect(m_btnDelete, &QPushButton::clicked, this, &MainWindow::onDeleteClicked);
-    
     connect(m_btnSearch, &QPushButton::clicked, this, &MainWindow::onSearch);
-    connect(m_searchEdit, &QLineEdit::returnPressed, this, &MainWindow::onSearch);
-
-    connect(&NetworkClient::instance(), &NetworkClient::responseReceived, 
-            this, &MainWindow::onServerResponse);
+    connect(&NetworkClient::instance(), &NetworkClient::responseReceived, this, &MainWindow::onServerResponse);
+    connect(tabs, &QTabWidget::currentChanged, [this](int index){ if (index == 1) refreshAudit(); });
 
     refreshData();
 }
 
 MainWindow::~MainWindow() {}
 
-void MainWindow::refreshData()
-{
-    m_searchEdit->clear();
+void MainWindow::adjustTableHeaders() {
+    m_tableView->setColumnHidden(0, true); // Скрываем ID
+    m_tableView->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_tableView->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch); // Название тянется
+}
+
+void MainWindow::refreshData() {
     QJsonObject req;
     req["type"] = "GET_DOCS_LIST";
+    req["user"] = m_currentUser;
     NetworkClient::instance().sendRequest(req);
-    statusBar()->showMessage("Загрузка...");
 }
 
-void MainWindow::onAddClicked()
-{
+void MainWindow::refreshAudit() {
+    if (!m_auditLog) return;
+    QJsonObject req;
+    req["type"] = "GET_AUDIT_LOG";
+    req["user"] = m_currentUser;
+    NetworkClient::instance().sendRequest(req);
+}
+
+void MainWindow::onAddClicked() {
     AddDocDialog dialog(this);
     if (dialog.exec() == QDialog::Accepted) {
-        refreshData();
-    }
-}
-
-// --- ИСПРАВЛЕННЫЙ МЕТОД РЕДАКТИРОВАНИЯ ---
-void MainWindow::onEditClicked()
-{
-    // 1. Берем индекс из ТАБЛИЦЫ (это индекс Прокси-модели, отсортированный)
-    QModelIndex proxyIndex = m_tableView->selectionModel()->currentIndex();
-    if (!proxyIndex.isValid()) {
-        QMessageBox::warning(this, "Внимание", "Выберите документ.");
-        return;
-    }
-
-    // 2. Преобразуем его в индекс ИСХОДНОЙ модели (реальные данные)
-    // Получаем указатель на прокси-модель
-    QSortFilterProxyModel* proxy = static_cast<QSortFilterProxyModel*>(m_tableView->model());
-    // Конвертируем индекс
-    QModelIndex sourceIndex = proxy->mapToSource(proxyIndex);
-
-    // 3. Теперь берем данные из sourceIndex.row()
-    int row = sourceIndex.row();
-
-    QJsonObject doc;
-    doc["id"]       = m_model->index(row, 0).data().toInt();
-    doc["number"]   = m_model->index(row, 1).data().toString();
-    doc["title"]    = m_model->index(row, 2).data().toString();
-    doc["category"] = m_model->index(row, 3).data().toString();
-    doc["date"]     = m_model->index(row, 4).data().toString();
-    doc["status"]   = m_model->index(row, 5).data().toString();
-
-    EditDocDialog dialog(doc, this);
-    if (dialog.exec() == QDialog::Accepted) {
-        refreshData();
-    }
-}
-
-// --- ИСПРАВЛЕННЫЙ МЕТОД УДАЛЕНИЯ ---
-void MainWindow::onDeleteClicked()
-{
-    QModelIndex proxyIndex = m_tableView->selectionModel()->currentIndex();
-    if (!proxyIndex.isValid()) {
-        QMessageBox::warning(this, "Внимание", "Выберите документ.");
-        return;
-    }
-
-    // Конвертируем индекс (Proxy -> Source)
-    QSortFilterProxyModel* proxy = static_cast<QSortFilterProxyModel*>(m_tableView->model());
-    QModelIndex sourceIndex = proxy->mapToSource(proxyIndex);
-    
-    int row = sourceIndex.row();
-
-    int id = m_model->index(row, 0).data().toInt();
-    QString docNum = m_model->index(row, 1).data().toString();
-
-    auto reply = QMessageBox::question(this, "Подтверждение", 
-                                       "Удалить документ " + docNum + "?",
-                                       QMessageBox::Yes | QMessageBox::No);
-    
-    if (reply == QMessageBox::Yes) {
         QJsonObject req;
-        req["type"] = "DELETE_DOCUMENT";
-        req["id"] = id;
+        req["type"] = "ADD_DOCUMENT";
+        req["user"] = m_currentUser;
+        req["doc"] = dialog.getDocData();
         NetworkClient::instance().sendRequest(req);
     }
 }
 
-void MainWindow::onSearch()
-{
-    QString text = m_searchEdit->text().trimmed();
-    if (text.isEmpty()) {
-        refreshData();
-        return;
+void MainWindow::onEditClicked() {
+    QModelIndex proxyIndex = m_tableView->selectionModel()->currentIndex();
+    if (!proxyIndex.isValid()) return;
+    int row = static_cast<QSortFilterProxyModel*>(m_tableView->model())->mapToSource(proxyIndex).row();
+
+    QJsonObject doc;
+    doc["id"] = m_model->index(row, 0).data().toInt();
+    doc["number"] = m_model->index(row, 1).data().toString();
+    doc["title"] = m_model->index(row, 2).data().toString();
+    doc["category"] = m_model->index(row, 3).data().toString();
+    doc["date"] = m_model->index(row, 4).data().toString();
+    doc["status"] = m_model->index(row, 5).data().toString();
+
+    EditDocDialog dialog(doc, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        QJsonObject updated = dialog.getDocData();
+        updated["id"] = doc["id"];
+        QJsonObject req;
+        req["type"] = "UPDATE_DOCUMENT";
+        req["user"] = m_currentUser;
+        req["doc"] = updated;
+        NetworkClient::instance().sendRequest(req);
     }
+}
+
+void MainWindow::onDeleteClicked() {
+    QModelIndex proxyIndex = m_tableView->selectionModel()->currentIndex();
+    if (!proxyIndex.isValid()) return;
+    int row = static_cast<QSortFilterProxyModel*>(m_tableView->model())->mapToSource(proxyIndex).row();
+    int id = m_model->index(row, 0).data().toInt();
+    
+    if (QMessageBox::question(this, "Удаление", "Удалить выбранную запись?") == QMessageBox::Yes) {
+        QJsonObject req;
+        req["type"] = "DELETE_DOCUMENT";
+        req["id"] = id;
+        req["user"] = m_currentUser;
+        NetworkClient::instance().sendRequest(req);
+    }
+}
+
+void MainWindow::onSearch() {
     QJsonObject req;
     req["type"] = "SEARCH_DOCS";
-    req["query"] = text;
+    req["query"] = m_searchEdit->text().trimmed();
+    req["user"] = m_currentUser;
     NetworkClient::instance().sendRequest(req);
 }
 
-void MainWindow::onServerResponse(const QJsonObject& json)
-{
+void MainWindow::onServerResponse(const QJsonObject& json) {
     QString type = json["type"].toString();
+    QString status = json["status"].toString();
 
-    if (type == "GET_DOCS_LIST" || type == "SEARCH_DOCS") {
-        if (json["status"].toString() == "OK") {
-            QJsonArray data = json["data"].toArray();
-            m_model->setData(data);
-            statusBar()->showMessage("Записей: " + QString::number(data.size()));
-        }
-    }
-    else if (type == "DELETE_DOCUMENT") {
-        if (json["status"].toString() == "OK") {
-            QMessageBox::information(this, "Успех", "Удалено.");
+    if (status == "OK") {
+        if (type == "ADD_DOCUMENT" || type == "DELETE_DOCUMENT" || type == "UPDATE_DOCUMENT") {
             refreshData();
-        } else {
-            QMessageBox::critical(this, "Ошибка", json["message"].toString());
+            return;
         }
+
+        if (type == "GET_DOCS_LIST" || type == "SEARCH_DOCS") {
+            m_model->setData(json["data"].toArray());
+            adjustTableHeaders();
+        } 
+        else if (type == "GET_AUDIT_LOG") {
+            QJsonArray logs = json["data"].toArray();
+            m_auditLog->clear();
+            for (const QJsonValue& v : logs) {
+                QJsonObject l = v.toObject();
+                QString action = l["action"].toString();
+                QString user = l["user"].toString();
+                
+                // РАСКРАШИВАЕМ АУДИТ
+                QString color = "#ffffff"; // По умолчанию белый
+                if (action == "УДАЛЕНИЕ") color = "#ff4d4d";     // Ярко-красный
+                else if (action == "ДОБАВЛЕНИЕ") color = "#2ecc71"; // Зеленый
+                else if (action == "ИЗМЕНЕНИЕ") color = "#f1c40f";  // Желтый
+                else if (action == "ВХОД") color = "#3498db";      // Синий
+                else if (action == "РЕГИСТРАЦИЯ") color = "#9b59b6"; // Фиолетовый
+
+                m_auditLog->append(QString("<span style='color: #7f8c8d;'>[%1]</span> <b style='color: #3498db;'>%2</b>: "
+                                           "<span style='color: %3; font-weight: bold;'>%4</span> | %5")
+                                   .arg(l["timestamp"].toString(), user, color, action, l["details"].toString()));
+            }
+        }
+    } else {
+        QMessageBox::critical(this, "Ошибка", json["message"].toString());
     }
 }
-

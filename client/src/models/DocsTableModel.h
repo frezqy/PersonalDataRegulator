@@ -24,4 +24,4 @@ private:
     QStringList m_headers;
 };
 
-#endif // DOCSTABLEMODEL_H
+#endif 

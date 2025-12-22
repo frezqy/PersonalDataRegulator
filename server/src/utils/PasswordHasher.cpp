@@ -1,18 +1,20 @@
 #include "PasswordHasher.h"
+#include <QCryptographicHash>
 
-QString PasswordHasher::hashPassword(const QString& password)
-{
-    // Используем алгоритм SHA-256 (стандарт индустрии)
-    QByteArray bytes = password.toUtf8();
-    QByteArray hashedBytes = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+// Метод для хеширования пароля с использованием соли
+QString PasswordHasher::hashPassword(const QString& password, const QString& salt) {
+    // Склеиваем пароль и секретную соль для защиты от перебора по словарям
+    QByteArray data = (password + salt).toUtf8();
     
-    // Возвращаем в виде HEX-строки (читаемый вид)
-    return QString(hashedBytes.toHex());
+    // Применяем стандарт индустрии SHA-256
+    QByteArray hashed = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+    
+    // Возвращаем результат в виде шестнадцатеричной строки
+    return QString(hashed.toHex());
 }
 
-bool PasswordHasher::verify(const QString& password, const QString& hash)
-{
-    // Хешируем введенный пароль и сравниваем с тем, что в БД
-    QString newHash = hashPassword(password);
-    return newHash == hash;
+// Метод для верификации введенного пароля с тем, что хранится в базе
+bool PasswordHasher::verify(const QString& password, const QString& storedHash, const QString& salt) {
+    // Генерируем хеш для введенного пароля и сравниваем с эталоном из БД
+    return hashPassword(password, salt) == storedHash;
 }

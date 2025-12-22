@@ -17,227 +17,137 @@ ClientConnection::ClientConnection(qintptr socketDescriptor, QObject *parent)
     : QObject(parent) 
     , m_socket(new QTcpSocket(this)) 
 {
-    // Пытаемся привязать сокет к дескриптору
     if (!m_socket->setSocketDescriptor(socketDescriptor)) {
         Logger::error("[ClientConnection] Ошибка привязки сокета: " + QString::number(socketDescriptor));
         return; 
     }
 
-    QString clientIp = m_socket->peerAddress().toString();
-    Logger::info("[ClientConnection] Подключение: " + clientIp);
-
-    // Подключаем сигналы
     connect(m_socket, &QTcpSocket::readyRead, this, &ClientConnection::onReadyRead);
     connect(m_socket, &QTcpSocket::disconnected, this, &ClientConnection::onDisconnected);
     
-    // Обработка ошибок сокета (через лямбду)
-    connect(m_socket, &QTcpSocket::errorOccurred, this, [](QAbstractSocket::SocketError err){
-        Logger::error("[ClientConnection] Ошибка сокета: " + QString::number(err));
+    connect(m_socket, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError){
+        Logger::error("[ClientConnection] Ошибка сокета: " + m_socket->errorString());
     });
 }
 
 void ClientConnection::onDisconnected() {
     Logger::info("[ClientConnection] Клиент отключился.");
-    emit finished(); // Сигнал серверу удалить этот объект
+    emit finished(); 
 }
 
 void ClientConnection::onReadyRead() {
-    if (!m_socket->isValid()) return;
-
     QByteArray data = m_socket->readAll();
-    if (data.isEmpty()) return;
-
-    QJsonParseError error;
-    QJsonDocument doc = QJsonDocument::fromJson(data, &error);
-    
-    if (error.error != QJsonParseError::NoError) {
-        Logger::warning("[ClientConnection] JSON Error: " + error.errorString());
-        return;
-    }
-
-    if (doc.isObject()) {
-        processRequest(doc.object());
-    }
+    QJsonDocument doc = QJsonDocument::fromJson(data);
+    if (doc.isObject()) processRequest(doc.object());
 }
 
 void ClientConnection::sendJson(const QJsonObject &json) {
     if (m_socket->state() == QAbstractSocket::ConnectedState) {
-        QJsonDocument doc(json);
-        m_socket->write(doc.toJson(QJsonDocument::Compact));
+        m_socket->write(QJsonDocument(json).toJson(QJsonDocument::Compact));
         m_socket->flush();
     }
 }
 
-// --- ГЛАВНЫЙ МЕТОД ОБРАБОТКИ ЗАПРОСОВ ---
-
 void ClientConnection::processRequest(const QJsonObject &request) {
     QString type = request["type"].toString();
+    QString userLogin = request["user"].toString();
     
     QJsonObject response;
     response["type"] = type; 
-    response["timestamp"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    QSqlDatabase db = DbManager::instance().getDb();
 
-
-    // 1. АВТОРИЗАЦИЯ (AUTH_REQUEST)
-
+    // 1. АВТОРИЗАЦИЯ
     if (type == "AUTH_REQUEST") {
-        QString login = request["login"].toString();
-        QString password = request["password"].toString(); 
-        
-        QSqlDatabase db = DbManager::instance().getDb();
-        if (!db.isOpen()) {
-            Logger::error("[Auth] БД недоступна!");
-            response["status"] = "ERROR";
-            sendJson(response);
-            return;
-        }
-
         QSqlQuery query(db);
-        // Используем login и role_id согласно твоей новой структуре БД
-        query.prepare("SELECT id, password_hash, role_id, full_name FROM users WHERE login = :login");
-        query.bindValue(":login", login);
+        query.prepare(QueryLoader::instance().getQuery("auth_user"));
+        query.bindValue(":login", request["login"].toString());
 
-if (query.exec() && query.next()) {
-            QString storedHash = query.value("password_hash").toString();
-            QString role = query.value("role_id").toString();
-            QString fullName = query.value("full_name").toString();
-            
-            // Проверка хеша
-            if (PasswordHasher::verify(password, storedHash)) {
+        if (query.exec() && query.next()) {
+            if (PasswordHasher::verify(request["password"].toString(), query.value("password_hash").toString())) {
                 response["status"] = "OK";
-                response["role"] = role; 
-                response["username"] = fullName.isEmpty() ? login : fullName;
-                Logger::info("[Auth] Вход выполнен: " + login);
+                response["role"] = query.value("role_id").toString();
+                DocManager::instance().logAction(request["login"].toString(), "ВХОД", "Успешно");
             } else {
                 response["status"] = "FAIL";
                 response["message"] = "Неверный пароль";
-                Logger::warning("[Auth] Неверный пароль: " + login);
             }
         } else {
             response["status"] = "FAIL";
             response["message"] = "Пользователь не найден";
-            Logger::warning("[Auth] Не найден: " + login);
         }
-    } 
-
-    // 2. СПИСОК ДОКУМЕНТОВ (GET_DOCS_LIST)
-
+    }
+    // 2. СПИСОК ДОКУМЕНТОВ
     else if (type == "GET_DOCS_LIST") {
-        QJsonArray docs = DocManager::instance().getAllDocuments();
         response["status"] = "OK";
-        response["data"] = docs;
+        response["data"] = DocManager::instance().getAllDocuments();
     }
-
-    // 3. ДОБАВЛЕНИЕ (ADD_DOCUMENT)
-
+    // 3. ЖУРНАЛ АУДИТА
+    else if (type == "GET_AUDIT_LOG") {
+        response["status"] = "OK";
+        response["data"] = DocManager::instance().getAuditLog(); 
+    }
+    // 4. ДОБАВЛЕНИЕ
     else if (type == "ADD_DOCUMENT") {
-        Logger::info("[ClientConnection] Запрос добавления документа");
-        QJsonObject docData = request["doc"].toObject();
-        
-        if (DocManager::instance().addDocument(docData)) {
+        if (DocManager::instance().addDocument(request)) {
             response["status"] = "OK";
-            response["message"] = "Document added";
         } else {
             response["status"] = "FAIL";
-            response["message"] = "Insert failed";
+            response["message"] = "Ошибка при добавлении в БД";
         }
     }
-
-    // 4. УДАЛЕНИЕ (DELETE_DOCUMENT)
-
+    // 5. УДАЛЕНИЕ
     else if (type == "DELETE_DOCUMENT") {
-        int id = request["id"].toInt();
-        Logger::info("[ClientConnection] Запрос удаления ID: " + QString::number(id));
-        
-        if (DocManager::instance().deleteDocument(id)) {
+        if (DocManager::instance().deleteDocument(request["id"].toInt(), userLogin)) { 
             response["status"] = "OK";
-            response["message"] = "Document deleted";
         } else {
             response["status"] = "FAIL";
-            response["message"] = "Delete failed";
         }
     }
-
-    // 5. РЕДАКТИРОВАНИЕ (UPDATE_DOCUMENT)
-
+    // 6. ИЗМЕНЕНИЕ (ОБНОВЛЕНИЕ)
     else if (type == "UPDATE_DOCUMENT") {
-        Logger::info("[ClientConnection] Запрос обновления документа");
-        QJsonObject docData = request["doc"].toObject();
-        
-        if (DocManager::instance().updateDocument(docData)) {
+        if (DocManager::instance().updateDocument(request)) { // Вызываем метод изменения
             response["status"] = "OK";
-            response["message"] = "Document updated";
         } else {
             response["status"] = "FAIL";
-            response["message"] = "Update failed";
+            response["message"] = "Не удалось изменить документ";
         }
     }
-
-    // 6. ПОИСК 
-
+    // 7. ПОИСК
     else if (type == "SEARCH_DOCS") {
-        QString text = request["query"].toString();
-        QJsonArray docs = DocManager::instance().searchDocuments(text);
-        
         response["status"] = "OK";
-        response["data"] = docs; // Возвращаем найденные документы
+        response["data"] = DocManager::instance().searchDocuments(request["query"].toString());
     }
-
-    // 7. РЕГИСТРАЦИЯ 
-
+    // 8. РЕГИСТРАЦИЯ (ИСПРАВЛЕННАЯ ЛОГИКА)
     else if (type == "REGISTER_REQUEST") {
         QString login = request["login"].toString();
-        QString pass = request["password"].toString();
-        QString fullName = request["full_name"].toString();
-
-        if (login.isEmpty() || pass.isEmpty()) {
-            response["status"] = "FAIL";
-            response["message"] = "Login and password required";
-            sendJson(response);
-            return;
-        }
-
-        QSqlDatabase db = DbManager::instance().getDb();
-        // 1. Проверяем, существует ли пользователь (чтобы не было дублей)
         QSqlQuery checkQuery(db);
-        checkQuery.prepare("SELECT id FROM users WHERE login = :login");
+        // Сначала проверяем, есть ли такой логин
+        checkQuery.prepare("SELECT login FROM users WHERE login = :login");
         checkQuery.bindValue(":login", login);
+        
         if (checkQuery.exec() && checkQuery.next()) {
             response["status"] = "FAIL";
-            response["message"] = "Пользователь с таким логином уже существует!";
-            sendJson(response);
-            return;
-        }
-
-        // 2. Хешируем пароль
-        QString hash = PasswordHasher::hashPassword(pass);
-
-        // 3. Выполняем вставку (берем SQL из файла)
-        QString sql = QueryLoader::instance().getQuery("insert_user");
-        if (sql.isEmpty()) {
-            // Если файла нет, используем хардкод как запасной вариант
-            sql = "INSERT INTO users (login, password_hash, full_name, role_id) VALUES (:login, :pass_hash, :name, 1)";
-        }
-
-        QSqlQuery insertQuery(db);
-        insertQuery.prepare(sql);
-        insertQuery.bindValue(":login", login);
-        insertQuery.bindValue(":pass_hash", hash);
-        insertQuery.bindValue(":name", fullName);
-
-        if (insertQuery.exec()) {
-            response["status"] = "OK";
-            response["message"] = "Registration successful";
-            Logger::info("Зарегистрирован новый пользователь: " + login);
+            response["message"] = "Логин уже занят"; // Теперь вернет нормальную ошибку
         } else {
-            response["status"] = "FAIL";
-            response["message"] = "Database error: " + insertQuery.lastError().text();
-            Logger::error("Ошибка регистрации: " + insertQuery.lastError().text());
+            QString hash = PasswordHasher::hashPassword(request["password"].toString());
+            QSqlQuery insertQuery(db);
+            insertQuery.prepare(QueryLoader::instance().getQuery("insert_user"));
+            insertQuery.bindValue(":login", login);
+            insertQuery.bindValue(":pass_hash", hash);
+            insertQuery.bindValue(":name", request["full_name"].toString());
+
+            if (insertQuery.exec()) {
+                response["status"] = "OK";
+                DocManager::instance().logAction(login, "РЕГИСТРАЦИЯ", "Новый пользователь");
+            } else {
+                response["status"] = "FAIL";
+                response["message"] = "Ошибка базы данных";
+            }
         }
     }
-
+    // 9. НЕИЗВЕСТНЫЙ ЗАПРОС
     else {
-        Logger::warning("[ClientConnection] Неизвестная команда: " + type);
+        Logger::warning("[ClientConnection] Неизвестный тип запроса: " + type);
         response["status"] = "ERROR";
         response["message"] = "Unknown command";
     }

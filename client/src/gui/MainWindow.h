@@ -5,20 +5,20 @@
 #include <QTableView>
 #include <QPushButton>
 #include <QLineEdit>
+#include <QTextEdit>
 #include <QJsonObject>
-#include "../models/DocsTableModel.h"
+#include "models/DocsTableModel.h"
 
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
-
 public:
-    // Обновленный конструктор
-    explicit MainWindow(const QString& userRole, QWidget *parent = nullptr);
+    explicit MainWindow(const QString& userLogin, const QString& userRole, QWidget *parent = nullptr);
     ~MainWindow();
 
 private slots:
     void refreshData();
+    void refreshAudit();
     void onAddClicked();
     void onEditClicked();
     void onDeleteClicked();
@@ -26,16 +26,15 @@ private slots:
     void onServerResponse(const QJsonObject& json);
 
 private:
-    QTableView* m_tableView;
-    DocsTableModel* m_model;
+    void adjustTableHeaders(); 
     
-    QPushButton* m_btnRefresh;
-    QPushButton* m_btnAdd;
-    QPushButton* m_btnEdit;
-    QPushButton* m_btnDelete;
+    QString m_currentUser;
+    QTableView *m_tableView;
+    DocsTableModel *m_model;
     
-    QLineEdit* m_searchEdit;
-    QPushButton* m_btnSearch;
+    QPushButton *m_btnAdd, *m_btnEdit, *m_btnDelete, *m_btnRefresh, *m_btnSearch;
+    QLineEdit *m_searchEdit;
+    QTextEdit *m_auditLog;
 };
 
-#endif // MAINWINDOW_H
+#endif

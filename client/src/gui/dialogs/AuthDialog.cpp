@@ -1,19 +1,21 @@
 #include "AuthDialog.h"
-#include "RegistrationDialog.h" // <-- Подключаем новый диалог
+#include "RegistrationDialog.h"
 #include "../../network/NetworkClient.h"
 #include "../../utils/SettingsManager.h"
 
 #include <QJsonObject>
 #include <QMessageBox>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QDebug>
 
 AuthDialog::AuthDialog(QWidget *parent) : QDialog(parent)
 {
     setWindowTitle("Вход в систему");
-    setFixedSize(320, 300); // Чуть выше
+    setFixedSize(320, 300);
 
     auto layout = new QVBoxLayout(this);
     
-    // Логотип или заголовок
     QLabel* title = new QLabel("<h2>PD Regulator</h2>", this);
     title->setAlignment(Qt::AlignCenter);
     layout->addWidget(title);
@@ -28,14 +30,12 @@ AuthDialog::AuthDialog(QWidget *parent) : QDialog(parent)
     m_passwordEdit->setEchoMode(QLineEdit::Password);
     layout->addWidget(m_passwordEdit);
 
-    // Кнопка Входа
     m_loginButton = new QPushButton("Войти", this);
     m_loginButton->setStyleSheet("background-color: #007AFF; color: white; font-weight: bold; padding: 5px;");
     layout->addWidget(m_loginButton);
 
-    // Ссылка на регистрацию
     m_registerButton = new QPushButton("Нет аккаунта? Зарегистрироваться", this);
-    m_registerButton->setFlat(true); // Делаем кнопку похожей на ссылку
+    m_registerButton->setFlat(true);
     m_registerButton->setStyleSheet("color: blue; text-decoration: underline;");
     layout->addWidget(m_registerButton);
 
@@ -43,21 +43,16 @@ AuthDialog::AuthDialog(QWidget *parent) : QDialog(parent)
     m_statusLabel->setAlignment(Qt::AlignCenter);
     layout->addWidget(m_statusLabel);
 
-    // --- ЛОГИКА ---
-
+    // Подключение к серверу при создании окна
     QString ip = SettingsManager::getServerIp();
     int port = SettingsManager::getServerPort();
-    
-    // Пишем в лог или статус, куда стучимся (для отладки)
-    qDebug() << "Connecting to:" << ip << ":" << port;
-    
     NetworkClient::instance().connectToServer(ip, port);
 
+    // Привязка кнопок
     connect(m_loginButton, &QPushButton::clicked, this, &AuthDialog::onLoginClicked);
-    
-    // Подключаем кнопку регистрации
     connect(m_registerButton, &QPushButton::clicked, this, &AuthDialog::onRegisterClicked);
 
+    // Реакция на сетевые события
     connect(&NetworkClient::instance(), &NetworkClient::connected, [this](){
         m_statusLabel->setText("Сервер доступен");
         m_statusLabel->setStyleSheet("color: green;");
@@ -72,7 +67,6 @@ AuthDialog::AuthDialog(QWidget *parent) : QDialog(parent)
 }
 
 void AuthDialog::onLoginClicked() {
-    // (Старый код входа)
     QString login = m_loginEdit->text();
     QString pass = m_passwordEdit->text();
 
@@ -80,29 +74,32 @@ void AuthDialog::onLoginClicked() {
         QMessageBox::warning(this, "Ошибка", "Поля не могут быть пустыми");
         return;
     }
+
     m_loginButton->setEnabled(false);
     m_statusLabel->setText("Проверка данных...");
 
     QJsonObject req;
     req["type"] = "AUTH_REQUEST";
     req["login"] = login;
-    req["password"] = pass;
+    req["password"] = pass; // Здесь пароль будет захеширован на сервере или перед отправкой
     NetworkClient::instance().sendRequest(req);
 }
 
-// НОВЫЙ МЕТОД
 void AuthDialog::onRegisterClicked() {
     RegistrationDialog regDlg(this);
-    regDlg.exec(); // Просто открываем окно регистрации. Если успешно - юзер сам введет логин/пароль здесь.
+    regDlg.exec();
 }
 
 void AuthDialog::onServerResponse(const QJsonObject& json) {
-    // (Старый код обработки ответа)
     m_loginButton->setEnabled(true);
+
     if (json["type"].toString() == "AUTH_REQUEST") {
         if (json["status"].toString() == "OK") {
+            // ВАЖНО: Сохраняем логин и роль для передачи в MainWindow
+            m_login = m_loginEdit->text(); 
             m_role = json["role"].toString();
-            accept(); 
+            
+            accept(); // Закрываем диалог с успехом
         } else {
             m_statusLabel->setText(json["message"].toString());
             m_statusLabel->setStyleSheet("color: red;");

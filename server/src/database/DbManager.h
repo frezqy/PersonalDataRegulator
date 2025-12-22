@@ -2,23 +2,20 @@
 #define DBMANAGER_H
 
 #include <QSqlDatabase>
-#include <QSqlQuery>
-#include <QSqlError>
-#include <QVariant>
 
 class DbManager {
 public:
     static DbManager& instance();
-    
-    // Подключение к БД
     bool connectToDb();
-    
-    // Получение объекта БД для запросов
     QSqlDatabase getDb();
 
 private:
     DbManager() = default;
+    ~DbManager() = default;
+
     QSqlDatabase m_db;
+
+    void ensureAdminExists(); 
 };
 
-#endif // DBMANAGER_H
+#endif 

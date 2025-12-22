@@ -24,7 +24,6 @@ SOURCES += \
     src/logic/DocManager.cpp \
     src/utils/Logger.cpp \
     src/utils/PasswordHasher.cpp
-    # AuthManager и ServerApp удалены, если их нет в папках
 
 HEADERS += \
     src/database/DbManager.h \
@@ -34,3 +33,5 @@ HEADERS += \
     src/logic/DocManager.h \
     src/utils/Logger.h \
     src/utils/PasswordHasher.h
+
+RESOURCES += resources/queries.qrc
